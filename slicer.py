@@ -192,6 +192,7 @@ class Slicer(main.App) :
         if self.loadsnapshotboxes:
             for box, d in zip(self.boxList, jdata['layers']) :
                 box.x, box.y, box.looper.pointer.mul = d
+                box.looper.resetCache() # OPTIMIZACION: la linea de arriba escribe pointer.mul directamente, hay que olvidar los valores recordados
                 box.updateLooper() # update
                 box.moveLabel() 
  
@@ -288,6 +289,7 @@ class Slicer(main.App) :
 
         for box, d in zip(self.boxList, jdata['layers']) :
             box.x, box.y, box.looper.pointer.mul = d
+            box.looper.resetCache() # OPTIMIZACION: la linea de arriba escribe pointer.mul directamente, hay que olvidar los valores recordados
             box.updateLooper() # update
             box.moveLabel() 
         
@@ -437,14 +439,15 @@ class Slicer(main.App) :
         audio.amp(self.vol)
         if self.drawwaveform:
             audio.updateViewTable( (self.width-40, int(self.height)) ) #update
-            self.compilewaveform()
+            # CAMBIO: la lista GL de la onda se compila en render() cuando hace falta (ver mas abajo)
         
     def setDrawWave(self):
         self.drawwaveform = not self.drawwaveform
         if self.drawwaveform:
-            if audio.tableview==None:
-                audio.updateViewTable( (self.width-40, int(self.height)) )
-            self.compilewaveform()
+            size = (self.width-40, int(self.height))
+            if not audio.viewTableIsCurrent(size) : # CAMBIO: antes solo miraba si tableview era None (onda del sonido anterior)
+                audio.updateViewTable( size )
+            # CAMBIO: la lista GL de la onda se compila en render() cuando hace falta (ver mas abajo)
 
     def compileLines(self):
         glNewList(667, GL_COMPILE)
@@ -491,22 +494,40 @@ class Slicer(main.App) :
 
         glEndList() ###
             
+    # CAMBIO: aspecto de la onda (r, g, b, alpha). Antes eran lineas sueltas grises con alpha 0.8; ahora es un
+    # relleno continuo, asi que con alpha 0.5 tiene una presencia parecida. Subelo o bajalo a tu gusto.
+    WAVE_COLOR = (0.5, 0.5, 0.5, 0.5)
+    WAVE_BASELINE = (0.5, 0.5, 0.5, 0.6) # linea del eje de cada canal (donde la onda es silencio). None = no dibujarla
+    _wavekey = None # a que (sonido, tamaño) corresponde la lista GL 666 ya compilada
+
     def compilewaveform(self):
+        """ CAMBIO: antes dibujaba una linea suelta cada 5 puntos (con push/translate/color/begin/end/pop
+        por linea, y la mitad mal emparejadas: audio.tableview son pares (x,min),(x,max) POR COLUMNA, asi que
+        con paso 5 se cogia a veces el max de una columna y el min de la siguiente; ademas lanzaba
+        IndexError con ciertos anchos de ventana). Ahora cada canal es UNA tira de triangulos que usa
+        todos los puntos: onda completa y continua, y menos comandos OpenGL en cada frame.
+        """
+        w, h = audio.tableviewkey[1] # tamaño con el que se pidio la vista
+        nch = len(audio.tableview)
         glNewList(666, GL_COMPILE)
-        for chanel, points in enumerate(audio.tableview): #0,1
-            for n in range(0, len(points), 5): #every N to save cpu
-                glPushMatrix()
-
-                glTranslatef(points[n][0]+20, 0, -8) # translate to. +20 is Display's margin
-                glColor4f (0.5, 0.5, 0.5, 0.8)
-                glLineWidth(1)
-
-                glBegin(GL_LINES)
-                glVertex2f(0, points[n][1]) 
-                glVertex2f(0, points[n+1][1])
-                glEnd()
-
-                glPopMatrix()
+        glPushMatrix()
+        glTranslatef(20, 0, -8) # +20 is Display's margin. Misma z que antes
+        if self.WAVE_BASELINE :
+            glColor4f(*self.WAVE_BASELINE)
+            glLineWidth(1)
+            glBegin(GL_LINES)
+            for chanel in range(nch) : # cada canal ocupa una banda de h/nch de alto
+                y = (chanel*2 + 1) * h / (2.0*nch)
+                glVertex2f(0, y)
+                glVertex2f(w, y)
+            glEnd()
+        glColor4f(*self.WAVE_COLOR)
+        for points in audio.tableview : # 0,1
+            glBegin(GL_TRIANGLE_STRIP) # puntos (x,min),(x,max) de cada columna: la tira rellena la envolvente
+            for x, y in points :
+                glVertex2f(x, y)
+            glEnd()
+        glPopMatrix()
         glEndList() ###
             
     def startLayers(self, n, reset=1) :
@@ -674,6 +695,9 @@ class Slicer(main.App) :
     def render(self):
         glCallList(667)
         if self.drawwaveform and audio.tableview:
+            if self._wavekey != audio.tableviewkey : # CAMBIO: solo se recompila si cambio el sonido o el tamaño; y se hace aqui, dentro de paintGL, donde seguro hay contexto OpenGL
+                self.compilewaveform()
+                self._wavekey = audio.tableviewkey
             glCallList(666)
 
 

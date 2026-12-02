@@ -144,9 +144,10 @@ class MovingSmallBox(SmallBox) :
 
         # finally update sounds and label
         self.moveLabel()
+        vol = self.calcVol() # OPTIMIZACION: antes se calculaba dos veces por frame (la funcion es pura, mismo resultado)
         self.looper.setPan( self.calcPan() )
-        self.looper.vol( self.calcVol() )
-        self.looper._mute = self.display.amp = self.calcVol()
+        self.looper.vol( vol )
+        self.looper._mute = self.display.amp = vol
             
 
     def doTimeOut(self) :
@@ -492,10 +493,28 @@ class Display(Rect) :
         dur =  ((myendtime-mysttime)/float(self.width) ) #*  self.app.sndLength
 
         # THIS SHOULD BE optional on drag vs on mouseup
-        self.app.loopers[self.z].setStart( st ) 
-        self.app.loopers[self.z].setDur( dur )
+        # OPTIMIZACION: update() se llama para los 8 displays en cada evento de arrastre de CUALQUIER
+        # handle (p.ej. el gris solo cambia el pitch y no los limites). Solo se reenvia inicio/duracion
+        # a pyo si cambiaron...
+        if self._sent != (st, dur) :
+            self._sent = st, dur
+            self.app.loopers[self.z].setStart( st ) 
+            self.app.loopers[self.z].setDur( dur )
 
-        self.compileSelectionGL()
+        # ...y solo se recompila la lista de OpenGL si cambio algo de lo que depende (incluye forecolor,
+        # que cambia al hacer mute y antes se actualizaba en el siguiente update())
+        key = self.selectionKey()
+        if key != self._listkey :
+            self._listkey = key
+            self.compileSelectionGL()
+
+    _sent = None # OPTIMIZACION: ultimo (start, dur) enviado al looper
+    _listkey = None # OPTIMIZACION: estado con el que se compilo por ultima vez la lista GL de la seleccion
+
+    def selectionKey(self) :
+        """ OPTIMIZACION: todo lo que usa compileSelectionGL() para dibujar
+        """
+        return (self.limits, self.forecolor, self.bgleft, self.y, self.height2, self.app.height, self.z)
 
     def calcLimits(self) :
         return self.limits[0]/self.width, self.limits[1]/self.width
@@ -561,6 +580,7 @@ class Display(Rect) :
     def firstrender(self):
         self.compileMarquee()
         self.compileSelectionGL()
+        self._listkey = self.selectionKey() # OPTIMIZACION: la lista ya esta compilada con este estado
         self.compileRedSquare()
         
     def render(self) :    
@@ -597,10 +617,11 @@ class Display(Rect) :
         else :
             txt = ''
 
-        glRasterPos3f(self.left + 25, self.top + 13, -self.z)
+        if txt : # OPTIMIZACION: casi siempre esta vacio (solo dice MUTED al silenciar); sin texto no hay nada que posicionar ni dibujar
+            glRasterPos3f(self.left + 25, self.top + 13, -self.z)
         
-        for c in txt : 
-            glutBitmapCharacter(GLUT_BITMAP_8_BY_13, ord(c))
+            for c in txt : 
+                glutBitmapCharacter(GLUT_BITMAP_8_BY_13, ord(c))
 
     def rightMouseDown(self,x,y) :
         self.mybox.mute() # small box too

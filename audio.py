@@ -35,11 +35,20 @@ table = "" #filename used to access tables dict
 tabrate = None
 tables = {}
 tableview=None
+tableviewkey=None # CAMBIO: (nombre de la tabla, tamaño) con los que se calculo tableview
 
             
 def updateViewTable(size):
-    global tableview, tables
+    global tableview, tableviewkey, tables
     tableview = tables[table].getViewTable( size )
+    tableviewkey = (table, tuple(size)) # CAMBIO: recordar de que sonido y tamaño es esta vista
+
+def viewTableIsCurrent(size):
+    """ CAMBIO: True si tableview corresponde al sonido actual y a este tamaño. Antes solo se
+    comprobaba que no fuera None, asi que si se cargaba otro sonido con la onda desactivada, al
+    activarla se dibujaba la onda del sonido anterior.
+    """
+    return tableview is not None and tableviewkey == (table, tuple(size))
     
 
 def startServer(rate=44100, jack=True,  channels=2):
@@ -133,6 +142,8 @@ class SlicerPlayer(object) :
         
     def __init__(self, stereo=False, index=0) :
         self._storedmul= None
+        self._lastpan = None # OPTIMIZACION: ultimo valor enviado a pyo con setPan() (None = desconocido)
+        self._lastvol = None # OPTIMIZACION: ultimo valor enviado a pyo con vol() (None = desconocido)
         self.pos = 0
 ##        self.index= index
         self.stereo = stereo
@@ -176,13 +187,26 @@ class SlicerPlayer(object) :
     def setStart(self, n) :
         self.phasor.add = n
 
+    def resetCache(self) :
+        """ OPTIMIZACION: olvida los ultimos valores enviados a pyo. Hay que llamarlo si alguien toca
+        pointer.mul / mix.mul / pan.pan directamente sin pasar por setPan() / vol().
+        """
+        self._lastpan = None
+        self._lastvol = None
+
     def setPan(self, n) :
+        # OPTIMIZACION: MovingSmallBox.step() llama a esto en cada frame con el mismo valor mientras la
+        # caja no se mueve. Cada asignacion a un objeto pyo cruza a C (y en estereo crea una lista nueva),
+        # asi que solo se envia si el valor cambio.
+        if n == self._lastpan : return
+        self._lastpan = n
         if self.stereo:
             self.pointer.mul = [abs(n - 1), n]
         else :
             self.pan.pan = n
         
     def gomute(self, flag) :
+        self._lastvol = None # OPTIMIZACION: gomute() cambia mix.mul por su cuenta, invalida el valor recordado
         if flag : 
             self._storedmul = self.pointer.mul
             self.mix.mul = 0
@@ -194,6 +218,8 @@ class SlicerPlayer(object) :
         if self._storedmul is not None : # muted
             self._storedmul = n # apply later
         else :
+            if n == self._lastvol : return # OPTIMIZACION: ya es el valor que tiene pyo, no hace falta reenviarlo
+            self._lastvol = n
             self.mix.mul = n # directly
 
     def updatetable(self) :

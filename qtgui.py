@@ -25,7 +25,12 @@ def alert(msg):
     box.exec_()
     
 def status(st):
-    statusbar.showMessage(st)
+    # OPTIMIZACION: Slicer.step() llama a esta funcion en CADA frame con un texto que casi
+    # siempre es el mismo. showMessage() fuerza a Qt a redibujar la barra de estado aunque el
+    # texto no cambie. Ahora solo se actualiza si el mensaje mostrado es distinto
+    # (currentMessage() tambien detecta si Qt lo borro por su cuenta, en ese caso se vuelve a mostrar).
+    if statusbar.currentMessage() != st:
+        statusbar.showMessage(st)
 
 def do(mainapp, win):
     global app, statusbar, qtwin
