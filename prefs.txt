@@ -1,3 +1,4 @@
-{"setup": {"fullscreen": false, "framerate": 20, "pos": [100, 50], "size": [1024, 700], "bgColor": [0.7, 0.7, 1], "mouseVisible": true}, "audio":{"jack": true, "samplerate":44100}, "slicer":{"constrain":[0,50,1024,700], "session":"/home/r2d2/ownCloud/ixi/python/slicer/sessions/feedback01.txt"}}
+{"setup": {"fullscreen": false, "framerate": 20, "pos": [100, 50], "size": [1440, 810], "bgColor": [0.7, 0.7, 1], "mouseVisible": true}, "audio":{"jack": true, "samplerate":48000}, "slicer":{"constrain":[0,50,1280,720], "session":"/home/r2d2/ownCloud/ixi/python/slicer/sessions/oren2.txt"}}
 
 
+ 
