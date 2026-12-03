@@ -1,5 +1,7 @@
 Slicer is a sound app by www.ixi-audio.net
-05/2020
+11/2026
+
+*THIS IS THE OLD PYTHON VERSION*
 
 Slicer is a program to chop sound samples creating layers that loop independently. It is good to generate drones but also complex textures with shifting rhythms.
 
